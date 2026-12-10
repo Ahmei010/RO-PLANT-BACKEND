@@ -7,3 +7,7 @@ uploads/
 coverage/
 *.log
 npm-debug.log*
+
+.vercel
+.env*
+.demo-access.txt
