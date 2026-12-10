@@ -47,13 +47,44 @@ if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET, 'utf8')
   throw new Error('JWT_SECRET must be set to at least 32 characters in Backend/.env.')
 }
 
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+  try {
+    await ensureDatabaseConnection()
+  } catch {
+    return res.status(503).json({
+      status: 'unavailable',
+      api: 'running',
+      database: 'disconnected',
+    })
+  }
+
   const databaseConnected = mongoose.connection.readyState === 1
-  res.status(databaseConnected ? 200 : 503).json({
+  return res.status(databaseConnected ? 200 : 503).json({
     status: databaseConnected ? 'ok' : 'unavailable',
     api: 'running',
     database: databaseConnected ? 'connected' : 'disconnected',
   })
+})
+
+app.get('/api/cron/scheduled-orders', async (req, res, next) => {
+  const cronSecret = process.env.CRON_SECRET
+  if (!cronSecret) {
+    return res.status(503).json({ message: 'Scheduled order execution is not configured.' })
+  }
+  if (req.get('authorization') !== `Bearer ${cronSecret}`) {
+    return res.status(401).json({ message: 'Unauthorized.' })
+  }
+  if (process.env.ENABLE_SCHEDULED_ORDER_GENERATION !== 'true') {
+    return res.json({ status: 'disabled', createdOrderCount: 0 })
+  }
+
+  try {
+    await ensureDatabaseConnection()
+    const createdOrderCount = await generateScheduledOrders()
+    return res.json({ status: 'ok', createdOrderCount })
+  } catch (error) {
+    return next(error)
+  }
 })
 
 app.use('/api', async (req, res, next) => {
